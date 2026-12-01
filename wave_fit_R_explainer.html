@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wave-fit R explainer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical lab notebook, calm and exact.
+   IDEA: a stride's six leg timings checked against one travelling wave, like a timing chart beside a compass.
+   PICTURE: leg timeline (actual vs fitted) and a clock dial where averaged error arrows give R.
+   COLOUR and TYPE: white ground, ink, violet for errors, coral for actual onsets and the average arrow; Inter.
+   LAYOUT: modest title, then controls and the two-panel picture, readouts, short notes below. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15161a);--ink:light-dark(#16181d,#eceef2);--muted:light-dark(#5d6270,#a5aab6);--faint:light-dark(#e6e8ee,#2b2e36);--strong:light-dark(#b9bdc8,#4a4f5b);--panel:light-dark(#f4f5f8,#1d1f25);--err:#7F77DD;--errl:light-dark(#c9c4f3,#5b54b0);--act:#D85A30}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px);max-width:1080px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,38px);line-height:1.08;margin:0 0 8px;font-weight:600;text-wrap:balance}
+.lede{color:var(--muted);max-width:68ch;margin:0 0 20px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--strong);background:var(--bg);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--err);outline-offset:2px}
+.slider{display:flex;align-items:center;gap:12px;margin:0 0 8px;flex-wrap:wrap}
+.slider label{color:var(--muted);font-size:15px}
+.slider input{flex:1;min-width:180px;accent-color:var(--err);height:44px}
+.slider output{font-weight:500;min-width:96px;font-variant-numeric:tabular-nums}
+.fig{position:relative;width:100%;aspect-ratio:680/340}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px;margin:12px 0 24px}
+.card{background:var(--panel);border-radius:10px;padding:12px 16px}
+.card div:first-child{font-size:13px;color:var(--muted)}
+.card div:last-child{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:20px 32px;color:var(--muted);font-size:15px}
+.notes h2{font-size:16px;color:var(--ink);margin:0 0 4px;font-weight:600}
+.notes p{margin:0}
+.foot{font-size:13px;color:var(--muted);margin-top:28px}
+@media(max-width:600px){.fig{aspect-ratio:auto;height:auto}.fig>svg{position:static;height:auto}}
+</style>
+</head>
+<body>
+<main class="band">
+  <h1>How wave-fit R scores one stride</h1>
+  <p class="lede">Each lateral leg's swing onset (coral dot) is compared with the best-fitting travelling wave (ring). Each timing error becomes an arrow on the clock; the length of the average arrow is R. Perfect wave: R = 1. Random leg timing still gives about 0.78, because the fit always finds some wave that partly matches.</p>
+
+  <div class="controls" role="group" aria-label="Stride presets">
+    <button id="b-fast" aria-pressed="true">Fast stride</button>
+    <button id="b-slow" aria-pressed="false">Slow stride</button>
+    <button id="b-mixed" aria-pressed="false">Mixed ⅓ / ⅔</button>
+    <button id="b-rand" aria-pressed="false">Random legs</button>
+    <button id="b-new">Resample</button>
+  </div>
+  <div class="slider">
+    <label for="sc">Leg timing scatter</label>
+    <input type="range" id="sc" min="0" max="0.15" step="0.005" value="0.03">
+    <output id="sc-out" for="sc">0.030 cycle</output>
+  </div>
+
+  <div class="fig">
+    <svg id="svg" viewBox="0 0 680 340" role="img" aria-labelledby="svgt">
+      <title id="svgt">Leg swing onsets against the fitted wave, and timing errors averaged on a clock dial</title>
+      <g id="tl"></g><g id="dial"></g>
+    </svg>
+  </div>
+
+  <div class="cards">
+    <div class="card"><div>Wave-fit R</div><div id="R">–</div></div>
+    <div class="card"><div>Fitted ipsilateral lag a</div><div id="A">–</div></div>
+    <div class="card"><div>Fitted contralateral offset c</div><div id="C">–</div></div>
+  </div>
+
+  <div class="notes">
+    <div><h2>The model</h2><p>θ(leg) = φ₀ + a·segment + c·side (mod 1), with segment 0 for leg 3, 1 for leg 2 and 2 for leg 1, and side 0 for left, 1 for right. The fit searches a and c on a 0.005 grid; φ₀ absorbs any shift shared by all legs.</p></div>
+    <div><h2>Reading R</h2><p>R ≈ 0.97 means legs stray about ±0.04 cycle from the wave (about one video frame at a 0.9 s cycle); R ≈ 0.88 means about ±0.08 cycle. Compare against the 0.78 chance level, not against 0.</p></div>
+    <div><h2>Why mixed patterns score low</h2><p>If one segment pair runs at a ⅓ lag and another at ⅔, no single wave fits all six legs, so R drops even when every leg is precise. The pairwise view (ϕI, ϕC per segment pair) shows these directly.</p></div>
+  </div>
+  <p class="foot">Presets are simulated strides with scatter similar to H. exemplaris fast and slow strides (Anderson et al. 2024 data); they are not individual recorded strides.</p>
+</main>
+<script>
+{
+const legs=['L1','L2','L3','R1','R2','R3'],seg=[2,1,0,2,1,0],side=[0,0,0,1,1,1];
+const TAU=2*Math.PI,NS='http://www.w3.org/2000/svg';
+let mode='fast',noise=[],unif=[];
+const $=id=>document.getElementById(id);
+const gauss=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v)};
+const resample=()=>{noise=legs.map(gauss);unif=legs.map(()=>Math.random())};
+const wrap=x=>((x%1)+1)%1;
+function observed(){
+  const s=+$('sc').value,a=0.38,c=0.49,p=0.08;
+  return legs.map((l,i)=>{
+    if(mode==='rand')return unif[i];
+    let base=p+a*seg[i]+c*side[i];
+    if(mode==='mixed'&&seg[i]===2)base=p+0.38+0.67+c*side[i];
+    return wrap(base+s*noise[i]);
+  });
+}
+function fit(th){
+  let best={R:-1};
+  for(let a=0;a<1;a+=0.005)for(let c=0;c<1;c+=0.005){
+    let x=0,y=0;
+    for(let i=0;i<6;i++){const r=TAU*(th[i]-a*seg[i]-c*side[i]);x+=Math.cos(r);y+=Math.sin(r)}
+    const R=Math.hypot(x,y)/6;
+    if(R>best.R)best={R,a,c,p:wrap(Math.atan2(y,x)/TAU)};
+  }
+  return best;
+}
+function el(t,attrs,parent,txt){const e=document.createElementNS(NS,t);for(const k in attrs)e.setAttribute(k,attrs[k]);if(txt!=null)e.textContent=txt;parent.appendChild(e);return e}
+const T=(x,y,s,parent,anchor,fill)=>el('text',{x,y,'font-size':13,fill:fill||'var(--muted)','text-anchor':anchor||'start','font-family':'Inter,system-ui,sans-serif'},parent,s);
+function draw(){
+  const th=observed(),f=fit(th);
+  const pred=legs.map((l,i)=>wrap(f.p+f.a*seg[i]+f.c*side[i]));
+  const tl=$('tl');tl.replaceChildren();
+  const x0=60,x1=380,X=v=>x0+v*(x1-x0),y0=58,dy=38;
+  T(x0,26,'Swing onset within one step cycle',tl);
+  [0,0.25,0.5,0.75,1].forEach(v=>{
+    el('line',{x1:X(v),x2:X(v),y1:y0-14,y2:y0+5*dy+14,stroke:'var(--faint)','stroke-width':1},tl);
+    T(X(v),y0+5*dy+32,v.toFixed(2),tl,'middle');
+  });
+  legs.forEach((l,i)=>{
+    const y=y0+i*dy;
+    T(x0-14,y+4,l,tl,'end');
+    el('line',{x1:x0,x2:x1,y1:y,y2:y,stroke:'var(--faint)','stroke-width':1},tl);
+    if(Math.abs(th[i]-pred[i])<0.5)el('line',{x1:X(pred[i]),x2:X(th[i]),y1:y,y2:y,stroke:'var(--err)','stroke-width':2.5},tl);
+    el('circle',{cx:X(pred[i]),cy:y,r:7,fill:'none',stroke:'var(--muted)','stroke-width':1.4},tl);
+    el('circle',{cx:X(th[i]),cy:y,r:5,fill:'var(--act)'},tl);
+  });
+  const ly=y0+5*dy+58;
+  el('circle',{cx:x0+6,cy:ly-4,r:5,fill:'var(--act)'},tl);T(x0+16,ly,'actual',tl);
+  el('circle',{cx:x0+82,cy:ly-4,r:7,fill:'none',stroke:'var(--muted)','stroke-width':1.4},tl);T(x0+94,ly,'fitted wave',tl);
+  el('line',{x1:x0+182,x2:x0+202,y1:ly-4,y2:ly-4,stroke:'var(--err)','stroke-width':2.5},tl);T(x0+208,ly,'timing error',tl);
+
+  const g=$('dial');g.replaceChildren();
+  const cx=540,cy=160,r=95;
+  T(cx,26,'Timing errors as arrows',g,'middle');
+  el('circle',{cx,cy,r,fill:'none',stroke:'var(--strong)','stroke-width':1},g);
+  el('circle',{cx,cy,r:r*0.78,fill:'none',stroke:'var(--muted)','stroke-width':1,'stroke-dasharray':'3 4'},g);
+  T(cx,cy-r-8,'on time',g,'middle');T(cx+r+6,cy+4,'late',g);T(cx-r-6,cy+4,'early',g,'end');
+  T(cx+r*0.78*0.7+4,cy+r*0.78*0.7+16,'chance ≈ 0.78',g);
+  let mx=0,my=0;
+  th.forEach((t,i)=>{
+    const res=TAU*(t-pred[i]),ex=cx+r*Math.sin(res),ey=cy-r*Math.cos(res);
+    mx+=Math.sin(res)/6;my+=Math.cos(res)/6;
+    el('line',{x1:cx,y1:cy,x2:ex,y2:ey,stroke:'var(--errl)','stroke-width':1.6},g);
+    el('circle',{cx:ex,cy:ey,r:3.5,fill:'var(--err)'},g);
+  });
+  el('line',{x1:cx,y1:cy,x2:cx+r*mx,y2:cy-r*my,stroke:'var(--act)','stroke-width':5,'stroke-linecap':'round'},g);
+  el('circle',{cx,cy,r:3.5,fill:'var(--ink)'},g);
+  T(cx,cy+r+28,'R = length of the average arrow',g,'middle');
+  $('R').textContent=f.R.toFixed(2);$('A').textContent=f.a.toFixed(2);$('C').textContent=f.c.toFixed(2);
+  $('sc-out').textContent=(+$('sc').value).toFixed(3)+' cycle';
+}
+function setMode(m,s,btn){
+  mode=m;if(s!=null)$('sc').value=s;
+  for(const b of document.querySelectorAll('.controls button[aria-pressed]'))b.setAttribute('aria-pressed',String(b===btn));
+  resample();draw();
+}
+$('b-fast').addEventListener('click',e=>setMode('fast',0.03,e.currentTarget));
+$('b-slow').addEventListener('click',e=>setMode('slow',0.08,e.currentTarget));
+$('b-mixed').addEventListener('click',e=>setMode('mixed',0.02,e.currentTarget));
+$('b-rand').addEventListener('click',e=>setMode('rand',null,e.currentTarget));
+$('b-new').addEventListener('click',()=>{resample();draw()});
+$('sc').addEventListener('input',draw);
+resample();draw();
+}
+</script>
+</body>
+</html>
